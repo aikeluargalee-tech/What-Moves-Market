@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC Factor Monitor</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--line:#2a3140;--txt:#e6edf3;--mut:#8b949e;
+        --green:#3fb950;--yellow:#d29922;--red:#f85149;--grey:#6e7681;--cyan:#58a6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:baseline;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+  h1{font-size:17px;margin:0;letter-spacing:.3px}
+  .price{font-size:22px;font-weight:700}
+  .mut{color:var(--mut)} .small{font-size:12px}
+  main{padding:16px 20px;max-width:1500px;margin:auto}
+  .stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+  .chip{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--grey);border-radius:8px;padding:8px 10px}
+  .chip b{display:block}.chip span{font-size:12px;color:var(--mut)}
+  .t-green{border-left-color:var(--green)!important}.t-yellow{border-left-color:var(--yellow)!important}
+  .t-red{border-left-color:var(--red)!important}.t-grey{border-left-color:var(--grey)!important}
+  .banner{background:#3a2a05;border:1px solid var(--yellow);border-radius:8px;padding:10px 14px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--grey);border-radius:10px;padding:12px 14px}
+  .card.wide{grid-column:1/-1}
+  .card h2{margin:0 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);display:flex;justify-content:space-between}
+  .card.t-green{border-top-color:var(--green)}.card.t-yellow{border-top-color:var(--yellow)}
+  .card.t-red{border-top-color:var(--red)}.card.t-grey{border-top-color:var(--grey)}
+  .head{font-size:16px;font-weight:650;margin:2px 0 4px}
+  .read{color:#c9d1d9;margin:4px 0 8px}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 14px;margin:6px 0}
+  .kv div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dotted var(--line);padding:2px 0}
+  .kv span:first-child{color:var(--mut)} .kv .green{color:var(--green)}.kv .yellow{color:var(--yellow)}.kv .red{color:var(--red)}
+  table{width:100%;border-collapse:collapse;margin:6px 0;font-variant-numeric:tabular-nums}
+  th,td{text-align:right;padding:3px 6px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left} th{color:var(--mut);font-weight:500;font-size:12px}
+  .notes{color:var(--mut);font-size:12px;margin:6px 0 0;padding-left:16px}
+  .foot{display:flex;justify-content:space-between;color:var(--mut);font-size:11px;margin-top:6px}
+  .err{color:var(--red)} .stale{color:var(--yellow)}
+  svg.spark{width:100%;height:56px;display:block;margin:4px 0}
+  .eacbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  input{background:#0d1117;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 8px;width:130px}
+  button{background:#21262d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 10px;cursor:pointer}
+  button:hover{border-color:var(--cyan)}
+  .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:#21262d;margin-right:4px}
+  footer{padding:16px 20px;color:var(--mut);font-size:12px;border-top:1px solid var(--line);margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>BTC FACTOR MONITOR</h1>
+  <div class="price" id="price">…</div>
+  <div class="mut small" id="clock"></div>
+  <div class="mut small" id="conn"></div>
+</header>
+<main>
+  <div class="stack" id="stack"></div>
+  <div id="banner"></div>
+  <div class="grid" id="grid"></div>
+</main>
+<footer>
+  Read-only monitoring dashboard. Heuristic colours summarise context from the two articles (green = supportive, yellow = mixed, red = adverse, grey = no/stale data);
+  they are not trade signals and no trading edge has been demonstrated. Venue data are single-venue snapshots and differ from any one BTC/USDT book.
+</footer>
+<script>
+const ORDER=[["eac","EAC · Event-anchored hour",true],["orderflow","Spot order flow (OFA)"],["derivs","Futures positioning"],["liqs","Liquidations"],
+             ["book","Order-book liquidity"],["technical","Technical structure"],["etf","ETF flows"],["onchain","On-chain"],["macro","Macro liquidity & risk appetite"]];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const fmt=(ms,utc)=>ms?new Date(ms).toLocaleTimeString([], {hour12:false,timeZone:utc?"UTC":undefined})+(utc?" UTC":""):"n/a";
+const usd=x=>{if(x==null)return"n/a";const a=Math.abs(x),s=x<0?"-":"";return a>=1e9?s+"$"+(a/1e9).toFixed(2)+"B":a>=1e6?s+"$"+(a/1e6).toFixed(2)+"M":a>=1e3?s+"$"+(a/1e3).toFixed(1)+"K":s+"$"+a.toFixed(0)};
+const pc=x=>x==null?"n/a":(x>=0?"+":"")+x.toFixed(2)+"%";
+
+function spark(series, color){
+  if(!series||series.length<2)return"";
+  const w=600,h=56,xs=series.map(p=>p[0]),ys=series.map(p=>p[1]);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys,0),y1=Math.max(...ys,0),dy=(y1-y0)||1;
+  const pts=series.map(p=>((p[0]-x0)/((x1-x0)||1)*w).toFixed(1)+","+(h-4-(p[1]-y0)/dy*(h-8)).toFixed(1)).join(" ");
+  const zero=(h-4-(0-y0)/dy*(h-8)).toFixed(1);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" x2="${w}" y1="${zero}" y2="${zero}" stroke="#2a3140" stroke-dasharray="4"/><polyline fill="none" stroke="${color}" stroke-width="1.6" points="${pts}"/></svg>`;
+}
+function table(t){return t?`<table><tr>${t.cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>${t.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`:""}
+function metrics(ms){return ms&&ms.length?`<div class="kv">${ms.map(m=>`<div><span>${esc(m.label)}</span><span class="${m.tone||""}">${esc(m.value)}</span></div>`).join("")}</div>`:""}
+function foot(c){
+  const age=c.age_s; let a=age==null?"never":(age<90?Math.round(age)+"s ago":Math.round(age/60)+"m ago");
+  return `<div class="foot"><span>${esc(c.source||"")}</span><span class="${c.error?"err":""}">${c.error?"error: "+esc(c.error)+" · ":""}updated ${a}</span></div>`;
+}
+function eacCard(c, S){
+  const st=S.eac_state, sug=S.suggested_resistance;
+  let body="";
+  const bar=`<div class="eacbar">
+    <input id="res" type="number" step="0.1" placeholder="Resistance (USDT)" value="${draft??st.resistance??""}">
+    <button onclick="arm()">Arm clock</button>
+    ${sug?`<button onclick="draft=${sug};document.getElementById('res').value=${sug}">Use suggested $${Math.round(sug).toLocaleString()}</button>`:""}
+    <button onclick="disarm()">Disarm / reset</button>
+    <span class="mut small">Mark the level BEFORE the move. Only closes after arming can trigger.</span></div>`;
+  if(c.phase==="observing"||c.phase==="complete"){
+    const cr=c.counts_resistance,ca=c.counts_anchor;
+    body=`<div class="kv">
+      <div><span>Resistance</span><span>$${c.resistance.toLocaleString()}</span></div>
+      <div><span>Anchor (trigger close)</span><span>${fmt(c.anchor_ms)} @ $${(c.anchor_close||0).toLocaleString()}</span></div>
+      <div><span>Hour ends / review</span><span>${fmt(c.review_ms)} (${fmt(c.review_ms,true)})</span></div>
+      <div><span>Minutes observed</span><span>${c.minutes_observed}/60${c.data_gaps?" ⚠ gaps":""}</span></div>
+      <div><span>Event CVD (spot)</span><span class="${c.spot_cvd>=0?"green":"red"}">${usd(c.spot_cvd)}</span></div>
+      <div><span>Event delta (perp, ${c.perp_minutes}m of 5m buckets)</span><span class="${(c.perp_delta||0)>=0?"green":"red"}">${usd(c.perp_delta)}</span></div>
+      <div><span>Event VWAP</span><span>${c.vwap?"$"+c.vwap.toFixed(1):"n/a"} (price ${pc(c.vs_vwap_pct)})</span></div>
+      <div><span>Minute closes vs resistance (above/at/below)</span><span>${cr.above}/${cr.at}/${cr.below}</span></div>
+      <div><span>Minute closes vs anchor close</span><span>${ca?ca.above+"/"+ca.at+"/"+ca.below:"n/a"}</span></div>
+      <div><span>Deepest dip vs resistance / anchor</span><span>${pc(c.deepest_dip_pct)} / ${pc(c.deepest_dip_vs_anchor_pct)}</span></div>
+      <div><span>Best advance vs anchor</span><span>${pc(c.best_advance_pct)}</span></div>
+      <div><span>Longest run above resistance</span><span>${c.longest_run_above} min</span></div>
+      <div><span>Last retest</span><span>${c.last_retest_ms?fmt(c.last_retest_ms+60000):"none"}</span></div>
+      <div><span>Failed reclaim</span><span class="${c.failed_reclaim?"red":"green"}">${c.failed_reclaim?"YES "+fmt(c.failed_reclaim_ms):"no"}</span></div>
+      <div><span>Early warnings (provisional)</span><span class="${c.early_warnings.length?"yellow":""}">${c.early_warnings.length?c.early_warnings.map(t=>fmt(t)).join(", "):"none"}</span></div>
+    </div>
+    ${table({cols:["Review","Spot CVD","Perp delta","Close","vs VWAP","vs resistance"],
+      rows:c.reviews.map(r=>[r.k+" min",usd(r.spot_cvd),usd(r.perp_delta),"$"+r.close.toFixed(1),pc(r.vs_vwap_pct),pc(r.vs_resistance_pct)])})}
+    <div class="small mut">Event spot CVD (since anchor)</div>${spark(c.cvd_series, c.spot_cvd>=0?"#3fb950":"#f85149")}`;
+  } else if(c.phase==="waiting"){
+    body=`<div class="kv"><div><span>Resistance</span><span>$${c.resistance.toLocaleString()}</span></div><div><span>Last close</span><span>$${c.last_close.toLocaleString()}</span></div></div>`;
+  }
+  return `<div class="card wide t-${c.tone||"grey"}"><h2><span>${ORDER[0][1]}</span></h2>
+    <div class="head">${esc(c.headline||"")}</div><div class="read">${esc(c.reading||"")}</div>${bar}${body}
+    <ul class="notes"><li>Pause on new exposure applies to NEW buys only. If you hold BTC, follow your separate prewritten risk plan immediately; never wait for the hour.</li></ul>${foot(c)}</div>`;
+}
+function card(key,title,c,S){
+  if(key==="eac") return eacCard(c||{tone:"grey",headline:"Loading…"},S);
+  if(!c) return `<div class="card t-grey"><h2><span>${title}</span></h2><div class="mut">Loading…</div></div>`;
+  let extra="";
+  if(key==="orderflow"&&c.series){
+    extra=`<div class="small mut">Spot CVD, last 4h (1m)</div>${spark(c.series.spot_cvd,"#58a6ff")}
+           <div class="small mut">Perp taker CVD*, last 4h (5m)</div>${spark(c.series.perp_cvd,"#d2a8ff")}`;
+  }
+  if(key==="derivs"&&c.series) extra=`<div class="small mut">Open interest, 24h (BTC)</div>${spark(c.series.oi.map(p=>[p[0],p[1]-c.series.oi[0][1]]),"#58a6ff")}`;
+  const notes=(c.notes||[]).map(n=>`<li>${esc(n)}</li>`).join("");
+  return `<div class="card t-${c.tone||"grey"}"><h2><span>${title}</span></h2>
+    <div class="head">${esc(c.headline||"—")}</div><div class="read">${esc(c.reading||"")}</div>
+    ${table(c.table)}${metrics(c.metrics)}${extra}${notes?`<ul class="notes">${notes}</ul>`:""}${foot(c)}</div>`;
+}
+async function arm(){
+  const v=parseFloat($("res").value); if(!(v>0)){alert("Enter a resistance level in USDT");return}
+  await fetch("/api/eac/arm",{method:"POST",body:JSON.stringify({resistance:v})}); draft=null; tick();
+}
+async function disarm(){ if(confirm("Disarm and discard the current event clock?")){await fetch("/api/eac/disarm",{method:"POST",body:"{}"});tick();} }
+
+let focused=false, draft=null;
+document.addEventListener("input",e=>{if(e.target.id==="res")draft=e.target.value});
+document.addEventListener("focusin",e=>{if(e.target.id==="res")focused=true});
+document.addEventListener("focusout",e=>{if(e.target.id==="res")focused=false});
+
+async function tick(){
+  try{
+    const S=await (await fetch("/api/state")).json();
+    $("conn").textContent="live";$("conn").style.color="#3fb950";
+    $("price").textContent=S.price?"$"+S.price.toLocaleString(undefined,{maximumFractionDigits:2}):"…";
+    $("clock").textContent=new Date().toLocaleTimeString([], {hour12:false})+" local · "+fmt(S.now,true);
+    $("stack").innerHTML=S.layers.map(l=>`<div class="chip t-${l.tone}"><b>${l.label}</b><span>${l.question}</span></div>`).join("");
+    $("banner").innerHTML=S.divergence?`<div class="banner">⚠ ${esc(S.divergence)}</div>`:"";
+    if(!focused) $("grid").innerHTML=ORDER.map(([k,t])=>card(k,t,S.cards[k],S)).join("");
+  }catch(e){$("conn").textContent="disconnected";$("conn").style.color="#f85149"}
+}
+tick(); setInterval(tick,5000);
+</script>
+</body>
+</html>

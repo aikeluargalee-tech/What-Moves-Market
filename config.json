@@ -1,0 +1,19 @@
+{
+  "host": "127.0.0.1",
+  "port": 8791,
+  "debug": false,
+  "spot_symbol": "BTCUSDT",
+  "spot_bases": ["https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com"],
+  "okx_inst": "BTC-USDT-SWAP",
+  "thresholds": {
+    "flow_share_pct": 1.0,
+    "funding_warn": 0.0003,
+    "funding_red": 0.0006,
+    "oi_24h_warn_pct": 8.0,
+    "liq_alert_usd": 5000000,
+    "vix_calm": 20,
+    "mvrv_low": 1.0,
+    "mvrv_high": 3.0,
+    "etf_stale_days": 4
+  }
+}
