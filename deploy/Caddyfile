@@ -1,0 +1,4 @@
+:80 {
+	# Replace :80 with your domain (e.g. dash.example.com) and Caddy gets an HTTPS certificate automatically.
+	reverse_proxy 127.0.0.1:8791
+}

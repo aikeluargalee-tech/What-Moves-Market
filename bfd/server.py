@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import threading
 import time
 import traceback
@@ -9,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import collectors as C
+from .auth import LOGIN_PAGE, check_request, cookie_header, is_loopback
 from .http import get_json
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -108,7 +111,31 @@ def make_handler(ctx, store):
             self.end_headers()
             self.wfile.write(b)
 
+        def _gate(self) -> bool:
+            """True if the request may proceed; otherwise a response has already been sent."""
+            verdict, clean = check_request(TOKEN, self.headers, self.path)
+            if verdict == "ok":
+                return True
+            if verdict == "set_cookie":
+                secure = self.headers.get("X-Forwarded-Proto", "") == "https"
+                self.send_response(302)
+                self.send_header("Set-Cookie", cookie_header(TOKEN, secure))
+                self.send_header("Location", clean)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            time.sleep(0.5)  # slow down guessing
+            if self.path.startswith("/api/"):
+                self._send(401, json.dumps({"error": "unauthorised"}))
+            else:
+                self._send(401, LOGIN_PAGE, "text/html; charset=utf-8")
+            return False
+
         def do_GET(self):
+            if self.path == "/healthz":
+                return self._send(200, "ok", "text/plain")
+            if not self._gate():
+                return
             if self.path.startswith("/api/state"):
                 return self._send(200, json.dumps(build_state(ctx, store)))
             if self.path in ("/", "/index.html"):
@@ -116,7 +143,9 @@ def make_handler(ctx, store):
             return self._send(404, "not found", "text/plain")
 
         def do_POST(self):
-            n = int(self.headers.get("Content-Length") or 0)
+            if not self._gate():
+                return
+            n = min(int(self.headers.get("Content-Length") or 0), 4096)
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
             except Exception:  # noqa: BLE001
@@ -136,7 +165,16 @@ def make_handler(ctx, store):
     return H
 
 
+TOKEN: str | None = None
+
+
 def serve(cfg):
+    global TOKEN
+    TOKEN = os.environ.get("BFD_TOKEN") or cfg.get("auth_token") or None
+    if not is_loopback(cfg["host"]) and not TOKEN and os.environ.get("BFD_ALLOW_INSECURE") != "1":
+        sys.exit("Refusing to listen on a non-loopback address without an access token.\n"
+                 "Set BFD_TOKEN (e.g. python -c \"import secrets;print(secrets.token_urlsafe(32))\"), "
+                 "or BFD_ALLOW_INSECURE=1 if a reverse proxy/VPN already protects it.")
     ctx = C.Ctx(cfg, ROOT)
     try:
         d = get_json(f"{C.OKX}/public/instruments", {"instType": "SWAP", "instId": cfg["okx_inst"]})
@@ -147,7 +185,8 @@ def serve(cfg):
     for name, (fn, interval) in C.COLLECTORS.items():
         threading.Thread(target=runner, args=(name, fn, interval, ctx, store), daemon=True, name=name).start()
     srv = ThreadingHTTPServer((cfg["host"], cfg["port"]), make_handler(ctx, store))
-    print(f"BTC Factor Dashboard: http://{cfg['host']}:{cfg['port']}  (Ctrl+C to stop)")
+    print(f"BTC Factor Dashboard: http://{cfg['host']}:{cfg['port']}  "
+          f"[{'token required' if TOKEN else 'no auth'}]  (Ctrl+C to stop)", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

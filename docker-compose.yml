@@ -1,0 +1,12 @@
+services:
+  dashboard:
+    build: .
+    restart: unless-stopped
+    environment:
+      # put BFD_TOKEN=<long random string> in a .env file next to this file
+      BFD_TOKEN: ${BFD_TOKEN:?set BFD_TOKEN in .env}
+    ports:
+      # bound to the host's loopback; expose publicly only via a reverse proxy with HTTPS
+      - "127.0.0.1:8791:8791"
+    volumes:
+      - ./data:/app/data

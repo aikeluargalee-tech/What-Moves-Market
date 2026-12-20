@@ -1,0 +1,20 @@
+[Unit]
+Description=BTC Factor Monitor (What Moves Market)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=btcdash
+WorkingDirectory=/opt/what-moves-market
+EnvironmentFile=/etc/btc-factor.env
+ExecStart=/usr/bin/python3 run.py
+Restart=always
+RestartSec=5
+# light hardening; data/ must stay writable for EAC state and the journal
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/what-moves-market/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
