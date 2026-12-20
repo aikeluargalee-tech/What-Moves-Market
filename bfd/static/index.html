@@ -47,6 +47,15 @@
   .cand{display:flex;flex-direction:column;align-items:flex-start;text-align:left}
   .cand span{font-size:11px;color:var(--mut)}
   .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:#21262d;margin-right:4px}
+  .hactions{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .btn-ai{background:#1f3a5f;border-color:var(--cyan);color:#e6edf3;font-weight:600}
+  .btn-ai:hover{background:#264b7d}
+  .btn-ai.ok{background:#1c4428;border-color:var(--green)}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;place-items:center;padding:20px;z-index:50}
+  .modal.open{display:grid}
+  .mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(900px,96vw);max-height:88vh;display:flex;flex-direction:column;gap:10px;padding:14px}
+  .mhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .mbox textarea{width:100%;height:62vh;background:#0d1117;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:10px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
   footer{padding:16px 20px;color:var(--mut);font-size:12px;border-top:1px solid var(--line);margin-top:10px}
 </style>
 </head>
@@ -56,7 +65,23 @@
   <div class="price" id="price">…</div>
   <div class="mut small" id="clock"></div>
   <div class="mut small" id="conn"></div>
+  <div class="hactions">
+    <button class="btn-ai" id="copyBtn" onclick="copyAiPack()">Copy Data for AI</button>
+    <button id="previewBtn" onclick="openPreview()" title="Inspect the formatted AI pack before copying">Preview</button>
+  </div>
 </header>
+<div class="modal" id="modal" onclick="if(event.target.id==='modal')closePreview()">
+  <div class="mbox">
+    <div class="mhead">
+      <b id="modalTitle">AI Data Pack Preview</b>
+      <div style="display:flex;gap:8px">
+        <button class="btn-ai" id="modalCopyBtn" onclick="copyAiPack(true)">Copy to clipboard</button>
+        <button onclick="closePreview()">Close</button>
+      </div>
+    </div>
+    <textarea id="packText" readonly></textarea>
+  </div>
+</div>
 <main>
   <div class="stack" id="stack"></div>
   <div id="banner"></div>
@@ -149,6 +174,141 @@ function card(key,title,c,S){
     ${table(c.table)}${metrics(c.metrics)}${extra}${notes?`<ul class="notes">${notes}</ul>`:""}${foot(c)}</div>`;
 }
 function pick(p){draft=String(p);const i=document.getElementById("res");if(i)i.value=p}
+function getPackNo(){try{return parseInt(localStorage.getItem("bfd_pack_no")||"0",10)||0}catch(e){return 0}}
+function nextPackNo(){const n=getPackNo()+1;try{localStorage.setItem("bfd_pack_no",String(n))}catch(e){}return n}
+function fmtPackNo(n){return "#"+String(n).padStart(3,"0")}
+function isoUtc(ms){return ms?new Date(ms).toISOString().replace("T"," ").slice(0,19)+" UTC":"n/a"}
+function fmtFullLocal(ms){return ms?new Date(ms).toLocaleString([], {hour12:false}):"n/a"}
+function ageStr(age){return age==null?"never":(age<90?Math.round(age)+"s ago":age<7200?Math.round(age/60)+"m ago":(age/3600).toFixed(1)+"h ago")}
+function mdTable(t){
+  if(!t||!t.cols||!t.rows)return"";
+  return ["| "+t.cols.join(" | ")+" |","| "+t.cols.map(()=>"---").join(" | ")+" |",
+    ...t.rows.map(r=>"| "+r.map(v=>String(v??"").replace(/\|/g,"/")).join(" | ")+" |")].join("\n");
+}
+function seriesSummary(label, arr, formatter){
+  if(!arr||arr.length<2)return null;
+  const ys=arr.map(p=>p[1]).filter(v=>v!=null&&isFinite(v));
+  if(ys.length<2)return null;
+  const f=formatter||usd;
+  return `- ${label}: start ${f(ys[0])} → end ${f(ys[ys.length-1])} (min ${f(Math.min(...ys))}, max ${f(Math.max(...ys))}, ${arr.length} pts)`;
+}
+function buildAiPack(S, packNo){
+  const copyMs=Date.now();
+  const dataMs=S.snapshot?(S.generated_ms||S.now):S.now;
+  const modeStr=S.snapshot?"GitHub Pages snapshot (static; EAC live-only)":"Local live server";
+  const lines=[
+    `# BTC Factor Monitor — Data Pack ${fmtPackNo(packNo)}`,
+    `Data-Time: ${isoUtc(dataMs)} | Local: ${fmtFullLocal(dataMs)}`,
+    `Copied-At: ${isoUtc(copyMs)} | Mode: ${modeStr}`,
+    `Spot Price (BTC/USDT): ${S.price!=null?"$"+S.price.toLocaleString(undefined,{maximumFractionDigits:2}):"n/a"}`,
+    "",
+    "## Instructions for AI",
+    `You are analyzing **Data Pack ${fmtPackNo(packNo)}** (data-time: ${isoUtc(dataMs)}) for an **unleveraged BTC/USDT spot swing trader** prioritizing capital protection.`,
+    "1. Cite this pack number and data-time in your reply (so we can compare packs across Q&A).",
+    "2. Treat colours and thresholds as descriptive heuristics, NOT trade signals; do not assume any proven edge.",
+    "3. Separate slow background conviction (Macro, On-chain, ETF, Technical) from immediate execution evidence (Order flow, Liquidity, Derivatives/Liquidations, EAC).",
+    "4. Flag divergences (e.g. bullish slow layers while spot sellers absorb or perp buyers lead), single-venue/timing limits (Binance 1m spot vs OKX 5m perp; ETF lags), and any STALE, missing, or manual data.",
+    "5. Reply concisely with: (a) **Bottom line / regime**, (b) **What supports vs weakens a bullish/bearish move**, (c) **Key levels & what would invalidate the read**, (d) **Data limits to keep in mind**, and (e) **2–3 focused questions** we can explore next in Q&A.",
+    "6. Stay neutral, probabilistic, and ready for follow-up questions on any layer or pack comparison.",
+    "",
+    "---",
+    "",
+    "## 1. Seven Intelligence Layers",
+    "| Layer | Status | Question |",
+    "| --- | --- | --- |",
+    ...(S.layers||[]).map(l=>`| ${l.label} | ${(l.tone||"grey").toUpperCase()} | ${l.question} |`),
+  ];
+  if(S.divergence) lines.push("", `> **⚠ Divergence banner:** ${S.divergence}`);
+  if(S.candidates&&S.candidates.length){
+    lines.push("","## 2. Suggested Resistance Levels Above Price",
+      ...S.candidates.map(x=>`- $${Math.round(x.price).toLocaleString()} — ${x.label} (${pc(x.dist_pct)})`));
+  }
+  lines.push("","## 3. Card Details");
+  for(const [k,title] of ORDER){
+    const c=S.cards&&S.cards[k];
+    if(!c){lines.push("",`### ${title}`,"No data loaded.");continue;}
+    lines.push("",`### ${title} [${(c.tone||"grey").toUpperCase()}]`,
+      `**Headline:** ${c.headline||"—"}`);
+    if(c.reading) lines.push(`**Reading:** ${c.reading}`);
+    if(k==="eac"&&(c.phase==="observing"||c.phase==="complete")){
+      const cr=c.counts_resistance,ca=c.counts_anchor;
+      lines.push(
+        `- Phase: ${c.phase} (${c.minutes_observed}/60 min${c.data_gaps?", DATA GAPS":""})`,
+        `- Resistance: $${c.resistance.toLocaleString()} | Anchor close: ${isoUtc(c.anchor_ms)} @ $${(c.anchor_close||0).toLocaleString()} | Review: ${isoUtc(c.review_ms)}`,
+        `- Event CVD (spot): ${usd(c.spot_cvd)} | Event delta (perp, ${c.perp_minutes}m): ${usd(c.perp_delta)}`,
+        `- Event VWAP: ${c.vwap?"$"+c.vwap.toFixed(1):"n/a"} (price ${pc(c.vs_vwap_pct)})`,
+        `- Minute closes vs resistance (above/at/below): ${cr?cr.above+"/"+cr.at+"/"+cr.below:"n/a"}`,
+        `- Minute closes vs anchor close (above/at/below): ${ca?ca.above+"/"+ca.at+"/"+ca.below:"n/a"}`,
+        `- Deepest dip vs R / anchor: ${pc(c.deepest_dip_pct)} / ${pc(c.deepest_dip_vs_anchor_pct)} | Best advance vs anchor: ${pc(c.best_advance_pct)}`,
+        `- Longest run above R: ${c.longest_run_above} min | Last retest: ${c.last_retest_ms?isoUtc(c.last_retest_ms+60000):"none"}`,
+        `- Failed reclaim: ${c.failed_reclaim?"YES "+isoUtc(c.failed_reclaim_ms):"no"} | Early warnings: ${c.early_warnings&&c.early_warnings.length?c.early_warnings.map(isoUtc).join(", "):"none"}`,
+        `- Final-minute recovery: ${c.final_minute_recovery?"YES":"no"}`
+      );
+      if(c.reviews&&c.reviews.length){
+        lines.push(mdTable({cols:["Review","Spot CVD","Perp delta","Close","vs VWAP","vs R"],
+          rows:c.reviews.map(r=>[r.k+" min",usd(r.spot_cvd),usd(r.perp_delta),"$"+r.close.toFixed(1),pc(r.vs_vwap_pct),pc(r.vs_resistance_pct)])}));
+      }
+      const evs=seriesSummary("Event spot CVD", c.cvd_series, usd);
+      if(evs) lines.push(evs);
+    } else if(k==="eac"&&c.phase==="waiting"){
+      lines.push(`- Armed resistance: $${c.resistance.toLocaleString()} | Last close: $${c.last_close.toLocaleString()}`);
+    }
+    if(c.table) lines.push("",mdTable(c.table));
+    if(c.metrics&&c.metrics.length){
+      lines.push("",...c.metrics.map(m=>`- ${m.label}: ${m.value}${m.tone?" ["+m.tone+"]":""}`));
+    }
+    if(k==="orderflow"&&c.series){
+      const s1=seriesSummary("Spot CVD (4h, 1m)", c.series.spot_cvd, usd);
+      const s2=seriesSummary("Perp taker CVD (4h, 5m)", c.series.perp_cvd, usd);
+      if(s1||s2) lines.push("",...[s1,s2].filter(Boolean));
+    }
+    if(k==="derivs"&&c.series&&c.series.oi){
+      const o0=c.series.oi[0]?c.series.oi[0][1]:0;
+      const so=seriesSummary("OI change over window (BTC)", c.series.oi.map(p=>[p[0],p[1]-o0]), x=>(x>=0?"+":"")+x.toFixed(0)+" BTC");
+      if(so) lines.push("",so);
+    }
+    if(c.notes&&c.notes.length) lines.push("",...c.notes.map(n=>`> Note: ${n}`));
+    lines.push(`*Source: ${c.source||"n/a"} | Updated: ${ageStr(c.age_s)}${c.error?" | ERROR: "+c.error:""}*`);
+  }
+  lines.push("","---",`End of Data Pack ${fmtPackNo(packNo)} (${isoUtc(dataMs)}).`);
+  return lines.join("\n");
+}
+async function writeClipboard(text){
+  if(navigator.clipboard&&window.isSecureContext){
+    try{await navigator.clipboard.writeText(text);return true}catch(e){}
+  }
+  const ta=document.createElement("textarea");
+  ta.value=text; ta.style.position="fixed"; ta.style.left="-9999px";
+  document.body.appendChild(ta); ta.select();
+  let ok=false; try{ok=document.execCommand("copy")}catch(e){}
+  document.body.removeChild(ta); return ok;
+}
+async function copyAiPack(fromModal){
+  const S=window.__S;
+  if(!S){alert("Data is still loading. Try again in a moment.");return}
+  const n=nextPackNo();
+  const txt=buildAiPack(S, n);
+  const ok=await writeClipboard(txt);
+  const btn=$(fromModal?"modalCopyBtn":"copyBtn");
+  const orig=fromModal?"Copy to clipboard":"Copy Data for AI";
+  if(ok){
+    btn.textContent=`Copied Pack ${fmtPackNo(n)}!`; btn.classList.add("ok");
+    if($("modal").classList.contains("open")){$("packText").value=txt;$("modalTitle").textContent=`AI Data Pack ${fmtPackNo(n)} (copied)`}
+    setTimeout(()=>{btn.textContent=orig;btn.classList.remove("ok")},2600);
+  } else {
+    $("packText").value=txt; $("modalTitle").textContent=`AI Data Pack ${fmtPackNo(n)} — select all & copy`;
+    $("modal").classList.add("open"); $("packText").select();
+  }
+}
+function openPreview(){
+  const S=window.__S; if(!S){alert("Data is still loading.");return}
+  const nextN=getPackNo()+1;
+  $("modalTitle").textContent=`Preview — Next Pack ${fmtPackNo(nextN)}`;
+  $("packText").value=buildAiPack(S, nextN);
+  $("modal").classList.add("open");
+}
+function closePreview(){$("modal").classList.remove("open")}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closePreview()});
 async function autoArm(){
   const c=(window.__S&&window.__S.candidates||[])[0]; if(!c){alert("No suggestion available yet");return}
   if(confirm("Arm the clock at $"+Math.round(c.price).toLocaleString()+" ("+c.label+")?")){
