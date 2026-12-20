@@ -42,6 +42,10 @@
   input{background:#0d1117;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 8px;width:130px}
   button{background:#21262d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 10px;cursor:pointer}
   button:hover{border-color:var(--cyan)}
+  .help{background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;color:#c9d1d9;font-size:13px}
+  .cands{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+  .cand{display:flex;flex-direction:column;align-items:flex-start;text-align:left}
+  .cand span{font-size:11px;color:var(--mut)}
   .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:#21262d;margin-right:4px}
   footer{padding:16px 20px;color:var(--mut);font-size:12px;border-top:1px solid var(--line);margin-top:10px}
 </style>
@@ -88,14 +92,18 @@ function foot(c){
 function eacCard(c, S){
   const st=S.eac_state, sug=S.suggested_resistance;
   let body="";
-  const bar=`<div class="eacbar">
+  const help=`<div class="help"><b>What is a resistance level?</b> A price where Bitcoin has stalled or turned down before. The clock starts only if a 1-minute candle <i>closes above</i> it.
+    <b>Not sure what to enter?</b> Click one of the levels below (nearest above the current price first), then press <i>Arm clock</i>. Pick it <u>before</u> the move, and don't change it afterwards.</div>`;
+  const cands=`<div class="cands">${(S.candidates||[]).map(x=>`<button class="cand" onclick="pick(${x.price})"><b>$${Math.round(x.price).toLocaleString()}</b> <span>${esc(x.label)} · ${pc(x.dist_pct)}</span></button>`).join("")||'<span class="mut small">Suggestions are loading…</span>'}</div>`;
+  const bar=`${help}${cands}<div class="eacbar">
     <input id="res" type="number" step="0.1" placeholder="Resistance (USDT)" value="${draft??st.resistance??""}">
     <button onclick="arm()">Arm clock</button>
-    ${sug?`<button onclick="draft=${sug};document.getElementById('res').value=${sug}">Use suggested $${Math.round(sug).toLocaleString()}</button>`:""}
+    <button onclick="autoArm()">Auto: arm nearest level</button>
     <button onclick="disarm()">Disarm / reset</button>
-    <span class="mut small">Mark the level BEFORE the move. Only closes after arming can trigger.</span></div>`;
+    <span class="mut small">Only closes after arming can trigger.</span></div>`;
   if(c.phase==="snapshot"){
-    return `<div class="card wide t-grey"><h2><span>${ORDER[0][1]}</span></h2><div class="head">${esc(c.headline)}</div><div class="read">${esc(c.reading)}</div></div>`;
+    const snapCands=(S.candidates||[]).map(x=>`<span class="pill"><b>$${Math.round(x.price).toLocaleString()}</b> ${esc(x.label)} (${pc(x.dist_pct)})</span>`).join(" ");
+    return `<div class="card wide t-grey"><h2><span>${ORDER[0][1]}</span></h2><div class="head">${esc(c.headline)}</div><div class="read">${esc(c.reading)}</div>${snapCands?`<div class="help"><b>Current levels to watch above price:</b><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">${snapCands}</div></div>`:""}</div>`;
   }
   if(c.phase==="observing"||c.phase==="complete"){
     const cr=c.counts_resistance,ca=c.counts_anchor;
@@ -140,6 +148,12 @@ function card(key,title,c,S){
     <div class="head">${esc(c.headline||"—")}</div><div class="read">${esc(c.reading||"")}</div>
     ${table(c.table)}${metrics(c.metrics)}${extra}${notes?`<ul class="notes">${notes}</ul>`:""}${foot(c)}</div>`;
 }
+function pick(p){draft=String(p);const i=document.getElementById("res");if(i)i.value=p}
+async function autoArm(){
+  const c=(window.__S&&window.__S.candidates||[])[0]; if(!c){alert("No suggestion available yet");return}
+  if(confirm("Arm the clock at $"+Math.round(c.price).toLocaleString()+" ("+c.label+")?")){
+    await fetch("api/eac/arm",{method:"POST",body:JSON.stringify({resistance:c.price})}); draft=null; tick();}
+}
 async function arm(){
   const v=parseFloat($("res").value); if(!(v>0)){alert("Enter a resistance level in USDT");return}
   await fetch("api/eac/arm",{method:"POST",body:JSON.stringify({resistance:v})}); draft=null; tick();
@@ -167,6 +181,7 @@ async function tick(){
       const mins=Math.round(off/60);
       $("conn").textContent="SNAPSHOT · generated "+mins+" min ago (refreshes about every 10 min)";$("conn").style.color=mins>30?"#f85149":"#d29922";
     } else {$("conn").textContent="live";$("conn").style.color="#3fb950";}
+    window.__S=S;
     $("price").textContent=S.price?"$"+S.price.toLocaleString(undefined,{maximumFractionDigits:2}):"…";
     $("clock").textContent=S.snapshot?("data as of "+fmt(S.generated_ms)+" local · "+fmt(S.generated_ms,true)):new Date().toLocaleTimeString([], {hour12:false})+" local · "+fmt(S.now,true);
     $("stack").innerHTML=S.layers.map(l=>`<div class="chip t-${l.tone}"><b>${l.label}</b><span>${l.question}</span></div>`).join("");

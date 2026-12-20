@@ -52,9 +52,9 @@ state = build_state(ctx, store)
 state["snapshot"] = True
 state["generated_ms"] = C.now_ms()
 state["cards"]["eac"] = {
-    "tone": "grey", "phase": "snapshot", "headline": "Live-only: run the dashboard locally",
-    "reading": "The event-anchored hour needs a running server to arm a resistance level and watch 1-minute closes. "
-               "Run `python run.py` locally to use it.",
+    "tone": "grey", "phase": "snapshot", "headline": "Live-only: open the local dashboard to arm a level",
+    "reading": "This page is a static snapshot, so it cannot watch 1-minute closes or store an armed level. "
+               "Run `python run.py` locally to use the 60-minute breakout clock. The suggested levels below are read from the latest 4h and daily candles.",
     "source": "n/a", "age_s": 0, "error": None,
 }
 for l in state["layers"]:

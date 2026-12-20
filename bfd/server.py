@@ -94,7 +94,8 @@ def build_state(ctx, store):
                       f"{' and '.join(fast_bad)} is adverse. The broader thesis may be intact while the immediate move is vulnerable.")
     price = (cards.get("orderflow") or {}).get("price")
     return {"now": now, "price": price, "layers": layers, "cards": cards, "divergence": divergence,
-            "eac_state": ctx.eac_state, "suggested_resistance": (cards.get("technical") or {}).get("suggested_resistance")}
+            "eac_state": ctx.eac_state, "suggested_resistance": (cards.get("technical") or {}).get("suggested_resistance"),
+            "candidates": (cards.get("technical") or {}).get("candidates") or []}
 
 
 def make_handler(ctx, store):

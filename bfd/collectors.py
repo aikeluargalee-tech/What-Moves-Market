@@ -341,6 +341,19 @@ def collect_technical(ctx: Ctx) -> dict:
     above = sorted([h for _, h in sh if h > px])
     below = sorted([l for _, l in sl if l < px], reverse=True)
     suggest = above[0] if above else hi20
+    # candidate levels for one-click arming (plain-language labels)
+    cands = [(h, "4h swing high (price turned down here)") for h in above[:3]]
+    cands.append((d1[-1]["h"], "yesterday's high"))
+    cands.append((hi20, "20-day high"))
+    import math
+    for step, lab in ((500, "round number"), (1000, "round number")):
+        cands.append((math.ceil(px / step) * step if px % step else px + step, lab))
+    cands = sorted({round(p, 1): lab for p, lab in cands if p > px * 1.0005}.items())
+    merged = []
+    for p, lab in cands:  # drop levels within 0.15% of a nearer one
+        if not merged or p / merged[-1][0] - 1 > 0.0015:
+            merged.append((p, lab))
+    candidates = [{"price": p, "label": lab, "dist_pct": (p / px - 1) * 100} for p, lab in merged[:5]]
     if e20 and e50:
         if px > e20 > e50:
             tone, head = "green", "Uptrend structure (price > EMA20 > EMA50, 4h)"
@@ -365,6 +378,7 @@ def collect_technical(ctx: Ctx) -> dict:
             m("Support below (4h swings)", ", ".join(f"${v:,.0f}" for v in below[:3]) or "none"),
         ],
         "suggested_resistance": round(suggest, 1),
+        "candidates": candidates,
         "source": "Binance spot 1h/4h/1d",
     }
 
