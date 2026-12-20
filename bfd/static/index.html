@@ -96,7 +96,8 @@ const ORDER=[["eac","EAC · Event-anchored hour",true],["orderflow","Spot order 
              ["book","Order-book liquidity"],["technical","Technical structure"],["etf","ETF flows"],["onchain","On-chain"],["macro","Macro liquidity & risk appetite"]];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
-const fmt=(ms,utc)=>ms?new Date(ms).toLocaleTimeString([], {hour12:false,timeZone:utc?"UTC":undefined})+(utc?" UTC":""):"n/a";
+const fmt=(ms,utc)=>ms?new Date(ms).toLocaleTimeString("en-GB", {hour12:false,timeZone:utc?"UTC":"Asia/Singapore"})+(utc?" UTC":" SGT"):"n/a";
+const fmtClockPair=ms=>ms?fmt(ms,false)+" ("+fmt(ms,true)+")":"n/a";
 const usd=x=>{if(x==null)return"n/a";const a=Math.abs(x),s=x<0?"-":"";return a>=1e9?s+"$"+(a/1e9).toFixed(2)+"B":a>=1e6?s+"$"+(a/1e6).toFixed(2)+"M":a>=1e3?s+"$"+(a/1e3).toFixed(1)+"K":s+"$"+a.toFixed(0)};
 const pc=x=>x==null?"n/a":(x>=0?"+":"")+x.toFixed(2)+"%";
 
@@ -134,8 +135,8 @@ function eacCard(c, S){
     const cr=c.counts_resistance,ca=c.counts_anchor;
     body=`<div class="kv">
       <div><span>Resistance</span><span>$${c.resistance.toLocaleString()}</span></div>
-      <div><span>Anchor (trigger close)</span><span>${fmt(c.anchor_ms)} @ $${(c.anchor_close||0).toLocaleString()}</span></div>
-      <div><span>Hour ends / review</span><span>${fmt(c.review_ms)} (${fmt(c.review_ms,true)})</span></div>
+      <div><span>Anchor (trigger close)</span><span>${fmtClockPair(c.anchor_ms)} @ $${(c.anchor_close||0).toLocaleString()}</span></div>
+      <div><span>Hour ends / review</span><span>${fmtClockPair(c.review_ms)}</span></div>
       <div><span>Minutes observed</span><span>${c.minutes_observed}/60${c.data_gaps?" ⚠ gaps":""}</span></div>
       <div><span>Event CVD (spot)</span><span class="${c.spot_cvd>=0?"green":"red"}">${usd(c.spot_cvd)}</span></div>
       <div><span>Event delta (perp, ${c.perp_minutes}m of 5m buckets)</span><span class="${(c.perp_delta||0)>=0?"green":"red"}">${usd(c.perp_delta)}</span></div>
@@ -145,9 +146,9 @@ function eacCard(c, S){
       <div><span>Deepest dip vs resistance / anchor</span><span>${pc(c.deepest_dip_pct)} / ${pc(c.deepest_dip_vs_anchor_pct)}</span></div>
       <div><span>Best advance vs anchor</span><span>${pc(c.best_advance_pct)}</span></div>
       <div><span>Longest run above resistance</span><span>${c.longest_run_above} min</span></div>
-      <div><span>Last retest</span><span>${c.last_retest_ms?fmt(c.last_retest_ms+60000):"none"}</span></div>
-      <div><span>Failed reclaim</span><span class="${c.failed_reclaim?"red":"green"}">${c.failed_reclaim?"YES "+fmt(c.failed_reclaim_ms):"no"}</span></div>
-      <div><span>Early warnings (provisional)</span><span class="${c.early_warnings.length?"yellow":""}">${c.early_warnings.length?c.early_warnings.map(t=>fmt(t)).join(", "):"none"}</span></div>
+      <div><span>Last retest</span><span>${c.last_retest_ms?fmtClockPair(c.last_retest_ms+60000):"none"}</span></div>
+      <div><span>Failed reclaim</span><span class="${c.failed_reclaim?"red":"green"}">${c.failed_reclaim?"YES "+fmtClockPair(c.failed_reclaim_ms):"no"}</span></div>
+      <div><span>Early warnings (provisional)</span><span class="${c.early_warnings.length?"yellow":""}">${c.early_warnings.length?c.early_warnings.map(t=>fmtClockPair(t)).join(", "):"none"}</span></div>
     </div>
     ${table({cols:["Review","Spot CVD","Perp delta","Close","vs VWAP","vs resistance"],
       rows:c.reviews.map(r=>[r.k+" min",usd(r.spot_cvd),usd(r.perp_delta),"$"+r.close.toFixed(1),pc(r.vs_vwap_pct),pc(r.vs_resistance_pct)])})}
@@ -178,7 +179,8 @@ function getPackNo(){try{return parseInt(localStorage.getItem("bfd_pack_no")||"0
 function nextPackNo(){const n=getPackNo()+1;try{localStorage.setItem("bfd_pack_no",String(n))}catch(e){}return n}
 function fmtPackNo(n){return "#"+String(n).padStart(3,"0")}
 function isoUtc(ms){return ms?new Date(ms).toISOString().replace("T"," ").slice(0,19)+" UTC":"n/a"}
-function fmtFullLocal(ms){return ms?new Date(ms).toLocaleString([], {hour12:false}):"n/a"}
+function isoSgt(ms){return ms?new Date(ms+8*3600000).toISOString().replace("T"," ").slice(0,19)+" SGT":"n/a"}
+function fmtBoth(ms){return ms?isoUtc(ms)+" / "+isoSgt(ms):"n/a"}
 function ageStr(age){return age==null?"never":(age<90?Math.round(age)+"s ago":age<7200?Math.round(age/60)+"m ago":(age/3600).toFixed(1)+"h ago")}
 function mdTable(t){
   if(!t||!t.cols||!t.rows)return"";
@@ -198,13 +200,13 @@ function buildAiPack(S, packNo){
   const modeStr=S.snapshot?"GitHub Pages snapshot (static; EAC live-only)":"Local live server";
   const lines=[
     `# BTC Factor Monitor — Data Pack ${fmtPackNo(packNo)}`,
-    `Data-Time: ${isoUtc(dataMs)} | Local: ${fmtFullLocal(dataMs)}`,
-    `Copied-At: ${isoUtc(copyMs)} | Mode: ${modeStr}`,
+    `Data-Time: ${isoUtc(dataMs)} | ${isoSgt(dataMs)}`,
+    `Copied-At: ${isoUtc(copyMs)} | ${isoSgt(copyMs)} | Mode: ${modeStr}`,
     `Spot Price (BTC/USDT): ${S.price!=null?"$"+S.price.toLocaleString(undefined,{maximumFractionDigits:2}):"n/a"}`,
     "",
     "## Instructions for AI",
-    `You are analyzing **Data Pack ${fmtPackNo(packNo)}** (data-time: ${isoUtc(dataMs)}) for an **unleveraged BTC/USDT spot swing trader** prioritizing capital protection.`,
-    "1. Cite this pack number and data-time in your reply (so we can compare packs across Q&A).",
+    `You are analyzing **Data Pack ${fmtPackNo(packNo)}** (data-time: ${isoUtc(dataMs)} | ${isoSgt(dataMs)}) for an **unleveraged BTC/USDT spot swing trader** prioritizing capital protection.`,
+    `1. Cite this pack number and data-time in your reply (so we can compare packs across Q&A). **Use only UTC and SGT (UTC+8; MYT is also allowed) when stating times — never use other timezones or ambiguous "local" time.**`,
     "2. Treat colours and thresholds as descriptive heuristics, NOT trade signals; do not assume any proven edge.",
     "3. Separate slow background conviction (Macro, On-chain, ETF, Technical) from immediate execution evidence (Order flow, Liquidity, Derivatives/Liquidations, EAC).",
     "4. Flag divergences (e.g. bullish slow layers while spot sellers absorb or perp buyers lead), single-venue/timing limits (Binance 1m spot vs OKX 5m perp; ETF lags), and any STALE, missing, or manual data.",
@@ -234,14 +236,14 @@ function buildAiPack(S, packNo){
       const cr=c.counts_resistance,ca=c.counts_anchor;
       lines.push(
         `- Phase: ${c.phase} (${c.minutes_observed}/60 min${c.data_gaps?", DATA GAPS":""})`,
-        `- Resistance: $${c.resistance.toLocaleString()} | Anchor close: ${isoUtc(c.anchor_ms)} @ $${(c.anchor_close||0).toLocaleString()} | Review: ${isoUtc(c.review_ms)}`,
+        `- Resistance: $${c.resistance.toLocaleString()} | Anchor close: ${fmtBoth(c.anchor_ms)} @ $${(c.anchor_close||0).toLocaleString()} | Review: ${fmtBoth(c.review_ms)}`,
         `- Event CVD (spot): ${usd(c.spot_cvd)} | Event delta (perp, ${c.perp_minutes}m): ${usd(c.perp_delta)}`,
         `- Event VWAP: ${c.vwap?"$"+c.vwap.toFixed(1):"n/a"} (price ${pc(c.vs_vwap_pct)})`,
         `- Minute closes vs resistance (above/at/below): ${cr?cr.above+"/"+cr.at+"/"+cr.below:"n/a"}`,
         `- Minute closes vs anchor close (above/at/below): ${ca?ca.above+"/"+ca.at+"/"+ca.below:"n/a"}`,
         `- Deepest dip vs R / anchor: ${pc(c.deepest_dip_pct)} / ${pc(c.deepest_dip_vs_anchor_pct)} | Best advance vs anchor: ${pc(c.best_advance_pct)}`,
-        `- Longest run above R: ${c.longest_run_above} min | Last retest: ${c.last_retest_ms?isoUtc(c.last_retest_ms+60000):"none"}`,
-        `- Failed reclaim: ${c.failed_reclaim?"YES "+isoUtc(c.failed_reclaim_ms):"no"} | Early warnings: ${c.early_warnings&&c.early_warnings.length?c.early_warnings.map(isoUtc).join(", "):"none"}`,
+        `- Longest run above R: ${c.longest_run_above} min | Last retest: ${c.last_retest_ms?fmtBoth(c.last_retest_ms+60000):"none"}`,
+        `- Failed reclaim: ${c.failed_reclaim?"YES "+fmtBoth(c.failed_reclaim_ms):"no"} | Early warnings: ${c.early_warnings&&c.early_warnings.length?c.early_warnings.map(fmtBoth).join(", "):"none"}`,
         `- Final-minute recovery: ${c.final_minute_recovery?"YES":"no"}`
       );
       if(c.reviews&&c.reviews.length){
@@ -270,7 +272,7 @@ function buildAiPack(S, packNo){
     if(c.notes&&c.notes.length) lines.push("",...c.notes.map(n=>`> Note: ${n}`));
     lines.push(`*Source: ${c.source||"n/a"} | Updated: ${ageStr(c.age_s)}${c.error?" | ERROR: "+c.error:""}*`);
   }
-  lines.push("","---",`End of Data Pack ${fmtPackNo(packNo)} (${isoUtc(dataMs)}).`);
+  lines.push("","---",`End of Data Pack ${fmtPackNo(packNo)} (${isoUtc(dataMs)} | ${isoSgt(dataMs)}).`);
   return lines.join("\n");
 }
 async function writeClipboard(text){
@@ -343,7 +345,7 @@ async function tick(){
     } else {$("conn").textContent="live";$("conn").style.color="#3fb950";}
     window.__S=S;
     $("price").textContent=S.price?"$"+S.price.toLocaleString(undefined,{maximumFractionDigits:2}):"…";
-    $("clock").textContent=S.snapshot?("data as of "+fmt(S.generated_ms)+" local · "+fmt(S.generated_ms,true)):new Date().toLocaleTimeString([], {hour12:false})+" local · "+fmt(S.now,true);
+    $("clock").textContent=S.snapshot?("data as of "+fmt(S.generated_ms,false)+" · "+fmt(S.generated_ms,true)):fmt(S.now,false)+" · "+fmt(S.now,true);
     $("stack").innerHTML=S.layers.map(l=>`<div class="chip t-${l.tone}"><b>${l.label}</b><span>${l.question}</span></div>`).join("");
     $("banner").innerHTML=S.divergence?`<div class="banner">⚠ ${esc(S.divergence)}</div>`:"";
     if(!focused) $("grid").innerHTML=ORDER.map(([k,t])=>card(k,t,S.cards[k],S)).join("");
