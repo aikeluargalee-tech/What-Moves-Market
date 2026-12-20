@@ -35,6 +35,11 @@ python -m unittest discover -s tests
 The top row maps these onto the article's seven intelligence layers (macro, on-chain, ETF, derivatives, technical, order flow, EAC).
 When most slow layers are supportive but order flow or EAC is adverse, a **divergence banner** appears (the note's "bullish thesis, vulnerable breakout" case).
 
+## Documentation
+
+- Full paper (thesis, math, architecture, AI Data Pack, limitations, roadmap): [docs/WHAT_MOVES_MARKET_PAPER.md](docs/WHAT_MOVES_MARKET_PAPER.md)
+- Self-hosting guide (VPS, Docker, systemd, Caddy, Tailscale): [DEPLOY.md](DEPLOY.md)
+
 ## Design notes and honest limits
 
 - Colours are transparent threshold heuristics (edit `config.json`), **not trade signals**. The articles state that no trading edge has been demonstrated.
