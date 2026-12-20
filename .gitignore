@@ -2,3 +2,4 @@ __pycache__/
 data/state.json
 data/journal.jsonl
 
+site/

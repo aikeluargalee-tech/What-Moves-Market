@@ -94,6 +94,9 @@ function eacCard(c, S){
     ${sug?`<button onclick="draft=${sug};document.getElementById('res').value=${sug}">Use suggested $${Math.round(sug).toLocaleString()}</button>`:""}
     <button onclick="disarm()">Disarm / reset</button>
     <span class="mut small">Mark the level BEFORE the move. Only closes after arming can trigger.</span></div>`;
+  if(c.phase==="snapshot"){
+    return `<div class="card wide t-grey"><h2><span>${ORDER[0][1]}</span></h2><div class="head">${esc(c.headline)}</div><div class="read">${esc(c.reading)}</div></div>`;
+  }
   if(c.phase==="observing"||c.phase==="complete"){
     const cr=c.counts_resistance,ca=c.counts_anchor;
     body=`<div class="kv">
@@ -150,10 +153,16 @@ document.addEventListener("focusout",e=>{if(e.target.id==="res")focused=false});
 
 async function tick(){
   try{
-    const S=await (await fetch("/api/state")).json();
-    $("conn").textContent="live";$("conn").style.color="#3fb950";
+    const local=["localhost","127.0.0.1"].includes(location.hostname);
+    const S=await (await fetch(local?"/api/state":"data/state.json?_="+Math.floor(Date.now()/60000))).json();
+    if(S.snapshot){
+      const off=(Date.now()-S.generated_ms)/1000;
+      Object.values(S.cards).forEach(c=>{if(c.age_s!=null)c.age_s+=off});
+      const mins=Math.round(off/60);
+      $("conn").textContent="SNAPSHOT · generated "+mins+" min ago (refreshes about every 10 min)";$("conn").style.color=mins>30?"#f85149":"#d29922";
+    } else {$("conn").textContent="live";$("conn").style.color="#3fb950";}
     $("price").textContent=S.price?"$"+S.price.toLocaleString(undefined,{maximumFractionDigits:2}):"…";
-    $("clock").textContent=new Date().toLocaleTimeString([], {hour12:false})+" local · "+fmt(S.now,true);
+    $("clock").textContent=S.snapshot?("data as of "+fmt(S.generated_ms)+" local · "+fmt(S.generated_ms,true)):new Date().toLocaleTimeString([], {hour12:false})+" local · "+fmt(S.now,true);
     $("stack").innerHTML=S.layers.map(l=>`<div class="chip t-${l.tone}"><b>${l.label}</b><span>${l.question}</span></div>`).join("");
     $("banner").innerHTML=S.divergence?`<div class="banner">⚠ ${esc(S.divergence)}</div>`:"";
     if(!focused) $("grid").innerHTML=ORDER.map(([k,t])=>card(k,t,S.cards[k],S)).join("");

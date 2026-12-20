@@ -8,6 +8,14 @@ python run.py            # then open http://127.0.0.1:8791
 python -m unittest discover -s tests
 ```
 
+## Two ways to view it
+
+- **Live (local):** `python run.py`. Refreshes every few seconds and supports the EAC clock (arm a level, watch the hour).
+- **GitHub Pages snapshot:** a GitHub Actions workflow (`.github/workflows/pages.yml`) runs `scripts/build_snapshot.py`
+  every ~10 minutes (GitHub cron is best-effort and can lag), runs all collectors once, and publishes a static page.
+  The page shows how old the data is. GitHub Pages cannot run a Python server, so the snapshot has **no EAC** and no
+  order-book depth baseline, and its minute-level order flow lags by the snapshot age. Edit `data/etf_flows.csv` and push to refresh ETF data.
+
 ## Factors (one card each)
 
 | Card | What it shows | Source | Refresh |
