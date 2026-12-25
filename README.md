@@ -48,7 +48,8 @@ When most slow layers are supportive but order flow or EAC is adverse, a **diver
 
 ## Documentation
 
-- Full paper (thesis, math, architecture, AI Data Pack, limitations, roadmap): [docs/WHAT_MOVES_MARKET_PAPER.md](docs/WHAT_MOVES_MARKET_PAPER.md)
+- **Current V2 paper (all 12 cards, CCAM, Exhaustion FSM, News Radar, backtest, journal, deployment):** [docs/ALL_ABOUT_WMM_V2_PAPER.md](docs/ALL_ABOUT_WMM_V2_PAPER.md)
+- Historical V1 paper: [docs/WHAT_MOVES_MARKET_PAPER.md](docs/WHAT_MOVES_MARKET_PAPER.md)
 - Self-hosting guide (VPS, Docker, systemd, Caddy, Tailscale): [DEPLOY.md](DEPLOY.md)
 
 ## Design notes and honest limits
