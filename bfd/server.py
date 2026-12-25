@@ -19,13 +19,13 @@ STATIC = ROOT / "bfd" / "static"
 
 # Evidence-stack layers from the articles: (key, label, principal question, card names feeding it)
 LAYERS = [
-    ("macro", "Macro", "Is the environment favourable?", ["macro"]),
+    ("macro", "Macro", "Is the environment favourable?", ["macro", "exhaustion"]),
     ("onchain", "On-chain", "Are holders accumulating or distributing?", ["onchain"]),
     ("etf", "ETF", "Is investment demand strengthening?", ["etf"]),
     ("derivs", "Derivatives", "Is the market dangerously leveraged?", ["derivs", "liqs"]),
     ("technical", "Technical", "Where are the critical levels?", ["technical"]),
     ("orderflow", "Order flow", "What are buyers and sellers doing right now?", ["orderflow", "book"]),
-    ("eac", "EAC", "Can the move sustain itself?", ["eac"]),
+    ("eac", "EAC", "Can the move sustain itself?", ["eac", "ccam"]),
 ]
 SLOW = {"macro", "onchain", "etf", "technical"}
 RANK = {"red": 3, "yellow": 2, "green": 1, "grey": 0}
@@ -161,6 +161,9 @@ def make_handler(ctx, store):
                 return self._send(200, json.dumps({"ok": True}))
             if self.path == "/api/eac/disarm":
                 ctx.disarm()
+                return self._send(200, json.dumps({"ok": True}))
+            if self.path == "/api/ccam/clear":
+                ctx.clear_ccam()
                 return self._send(200, json.dumps({"ok": True}))
             return self._send(404, json.dumps({"error": "not found"}))
     return H

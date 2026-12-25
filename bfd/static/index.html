@@ -56,6 +56,11 @@
   .mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(900px,96vw);max-height:88vh;display:flex;flex-direction:column;gap:10px;padding:14px}
   .mhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
   .mbox textarea{width:100%;height:62vh;background:#0d1117;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:10px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+  .newslist{list-style:none;margin:6px 0 0;padding:0}
+  .newslist li{padding:5px 0;border-bottom:1px dotted var(--line);display:flex;flex-direction:column;gap:2px}
+  .newslist a{color:#79c0ff;text-decoration:none}
+  .newslist a:hover{text-decoration:underline}
+  .newsmeta{font-size:11px;color:var(--mut)}
   footer{padding:16px 20px;color:var(--mut);font-size:12px;border-top:1px solid var(--line);margin-top:10px}
 </style>
 </head>
@@ -92,8 +97,9 @@
   they are not trade signals and no trading edge has been demonstrated. Venue data are single-venue snapshots and differ from any one BTC/USDT book.
 </footer>
 <script>
-const ORDER=[["eac","EAC · Event-anchored hour",true],["orderflow","Spot order flow (OFA)"],["derivs","Futures positioning"],["liqs","Liquidations"],
-             ["book","Order-book liquidity"],["technical","Technical structure"],["etf","ETF flows"],["onchain","On-chain"],["macro","Macro liquidity & risk appetite"]];
+const ORDER=[["eac","EAC · Event-anchored hour",true],["ccam","CCAM · Close anomaly monitor"],["exhaustion","Exhaustion & re-entry FSM"],["orderflow","Spot order flow (OFA)"],
+             ["derivs","Futures positioning"],["liqs","Liquidations"],["book","Order-book liquidity"],["technical","Technical structure"],
+             ["etf","ETF flows"],["onchain","On-chain"],["macro","Macro liquidity & risk appetite"],["news","BTC News Radar (public headlines)",true]];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const fmt=(ms,utc)=>ms?new Date(ms).toLocaleTimeString("en-GB", {hour12:false,timeZone:utc?"UTC":"Asia/Singapore"})+(utc?" UTC":" SGT"):"n/a";
@@ -160,15 +166,59 @@ function eacCard(c, S){
     <div class="head">${esc(c.headline||"")}</div><div class="read">${esc(c.reading||"")}</div>${bar}${body}
     <ul class="notes"><li>Pause on new exposure applies to NEW buys only. If you hold BTC, follow your separate prewritten risk plan immediately; never wait for the hour.</li></ul>${foot(c)}</div>`;
 }
+function ccamCard(title,c,S){
+  const isSnap=!!S.snapshot;
+  const winRows=(c.windows||[]).map(w=>[
+    w.tf+(w.active?" (WATCHING)":""),
+    w.tail_min+"m",
+    fmt(w.watch_start_ms,false)+" – "+fmt(w.close_ms,false),
+    fmt(w.watch_start_ms,true)+" – "+fmt(w.close_ms,true),
+    fmtClockPair(w.earliest_review_ms),
+  ]);
+  const ms=[
+    ...(c.paused?[
+      {label:"Affected close",value:fmtClockPair(c.affected_close_ms),tone:"red"},
+      {label:"Frozen close price",value:c.frozen_close?"$"+c.frozen_close.toLocaleString():"pending close"},
+      {label:"Earliest review",value:fmtClockPair(c.earliest_review_ms),tone:c.ready_to_review?"yellow":"red"},
+    ]:[]),
+    {label:"Latest 1m turnover vs med",value:c.latest_ratio_qv!=null?c.latest_ratio_qv.toFixed(2)+"x":"n/a"},
+    {label:"Latest 1m range vs med",value:c.latest_ratio_rng!=null?c.latest_ratio_rng.toFixed(2)+"x":"n/a"},
+    {label:"Flag threshold / baseline",value:(c.ratio_threshold||3)+"x ("+(c.baseline_n||0)+" bars)"},
+  ];
+  const clearBtn=(c.paused&&!isSnap)?`<div class="eacbar"><button onclick="clearCcam()">Clear CCAM pause</button><span class="mut small">Manual clear only.</span></div>`:"";
+  const flags=(c.flags&&c.flags.length)?`<ul class="notes">${c.flags.map(f=>`<li>${esc(f.tf)} flag at ${fmtClockPair(f.t+60000)}: ${esc(f.reason)}</li>`).join("")}</ul>`:"";
+  const notes=(c.notes||[]).map(n=>`<li>${esc(n)}</li>`).join("");
+  return `<div class="card t-${c.tone||"grey"}"><h2><span>${title}</span></h2>
+    <div class="head">${esc(c.headline||"—")}</div><div class="read">${esc(c.reading||"")}</div>
+    ${clearBtn}${metrics(ms)}${table({cols:["TF","Tail","Window (SGT)","Window (UTC)","Earliest review"],rows:winRows})}${flags}
+    ${notes?`<ul class="notes">${notes}</ul>`:""}${foot(c)}</div>`;
+}
+function newsCard(title,c){
+  const list=(c.items||[]).map(it=>{
+    const tags=[it.tier, ...(it.categories||[]).slice(0,2), it.commentary?"commentary":""].filter(Boolean).join(" · ");
+    const safeUrl=(it.url&&/^https?:\/\//.test(it.url))?it.url:"#";
+    return `<li><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a><span class="newsmeta">${esc(it.publisher)}${tags?" · "+esc(tags):""} · ${it.pub_ms?fmtClockPair(it.pub_ms):"date n/a"}</span></li>`;
+  }).join("");
+  const notes=(c.notes||[]).map(n=>`<li>${esc(n)}</li>`).join("");
+  return `<div class="card wide t-${c.tone||"grey"}"><h2><span>${title}</span></h2>
+    <div class="head">${esc(c.headline||"—")}</div><div class="read">${esc(c.reading||"")}</div>
+    ${list?`<ul class="newslist">${list}</ul>`:'<div class="mut small">No items loaded yet.</div>'}
+    ${notes?`<ul class="notes">${notes}</ul>`:""}${foot(c)}</div>`;
+}
 function card(key,title,c,S){
   if(key==="eac") return eacCard(c||{tone:"grey",headline:"Loading…"},S);
   if(!c) return `<div class="card t-grey"><h2><span>${title}</span></h2><div class="mut">Loading…</div></div>`;
+  if(key==="ccam") return ccamCard(title,c,S);
+  if(key==="news") return newsCard(title,c);
   let extra="";
   if(key==="orderflow"&&c.series){
     extra=`<div class="small mut">Spot CVD, last 4h (1m)</div>${spark(c.series.spot_cvd,"#58a6ff")}
            <div class="small mut">Perp taker CVD*, last 4h (5m)</div>${spark(c.series.perp_cvd,"#d2a8ff")}`;
   }
   if(key==="derivs"&&c.series) extra=`<div class="small mut">Open interest, 24h (BTC)</div>${spark(c.series.oi.map(p=>[p[0],p[1]-c.series.oi[0][1]]),"#58a6ff")}`;
+  if(key==="exhaustion"&&c.history&&c.history.length){
+    extra=`<ul class="notes">${c.history.map(h=>`<li>${fmtClockPair(h.t)}: ${esc(h.from)} → ${esc(h.to)} (${esc(h.reason)})</li>`).join("")}</ul>`;
+  }
   const notes=(c.notes||[]).map(n=>`<li>${esc(n)}</li>`).join("");
   return `<div class="card t-${c.tone||"grey"}"><h2><span>${title}</span></h2>
     <div class="head">${esc(c.headline||"—")}</div><div class="read">${esc(c.reading||"")}</div>
@@ -255,6 +305,15 @@ function buildAiPack(S, packNo){
     } else if(k==="eac"&&c.phase==="waiting"){
       lines.push(`- Armed resistance: $${c.resistance.toLocaleString()} | Last close: $${c.last_close.toLocaleString()}`);
     }
+    if(k==="ccam"){
+      lines.push(`- Paused: ${c.paused?"YES":"no"}${c.ready_to_review?" (ready for review)":""} | Threshold: ${c.ratio_threshold||3}x (${c.baseline_n||0} baseline bars)`);
+      if(c.paused) lines.push(`- Affected close: ${fmtBoth(c.affected_close_ms)} | Frozen close: ${c.frozen_close!=null?"$"+c.frozen_close.toLocaleString():"pending"} | Earliest review: ${fmtBoth(c.earliest_review_ms)}`);
+      lines.push(`- Latest 1m vs median: turnover ${c.latest_ratio_qv!=null?c.latest_ratio_qv.toFixed(2)+"x":"n/a"}, range ${c.latest_ratio_rng!=null?c.latest_ratio_rng.toFixed(2)+"x":"n/a"}`);
+      if(c.flags&&c.flags.length) lines.push(...c.flags.map(f=>`  - Flag ${f.tf} @ ${fmtBoth(f.t+60000)}: ${f.reason}`));
+    }
+    if(k==="news"&&c.items&&c.items.length){
+      lines.push("",...c.items.map(it=>`- [${it.tier||"?"}] ${it.title} — ${it.publisher} (${it.pub_ms?fmtBoth(it.pub_ms):"date n/a"})`));
+    }
     if(c.table) lines.push("",mdTable(c.table));
     if(c.metrics&&c.metrics.length){
       lines.push("",...c.metrics.map(m=>`- ${m.label}: ${m.value}${m.tone?" ["+m.tone+"]":""}`));
@@ -321,6 +380,7 @@ async function arm(){
   await fetch("api/eac/arm",{method:"POST",body:JSON.stringify({resistance:v})}); draft=null; tick();
 }
 async function disarm(){ if(confirm("Disarm and discard the current event clock?")){await fetch("api/eac/disarm",{method:"POST",body:"{}"});tick();} }
+async function clearCcam(){ if(confirm("Clear the CCAM pause on new exposure?")){await fetch("api/ccam/clear",{method:"POST",body:"{}"});tick();} }
 
 let focused=false, draft=null, mode=null;
 document.addEventListener("input",e=>{if(e.target.id==="res")draft=e.target.value});

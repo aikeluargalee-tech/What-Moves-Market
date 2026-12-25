@@ -1,5 +1,8 @@
 __pycache__/
 data/state.json
 data/journal.jsonl
-
+data/ccam_state.json
+data/exhaustion_state.json
+data/bt_cache/
+data/backtest_latest.json
 site/

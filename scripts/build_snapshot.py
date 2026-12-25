@@ -41,12 +41,14 @@ def run(name):
         print("FAIL", name, e)
 
 
-# order flow first (fills the 1m candle cache + perp buckets used by derivatives)
+# order flow first (fills the 1m candle cache + perp buckets used by derivatives & CCAM)
 run("orderflow")
-others = [n for n in C.COLLECTORS if n not in ("orderflow", "eac")]
+# run independent collectors concurrently, then exhaustion (uses macro/technical/liq context)
+others = [n for n in C.COLLECTORS if n not in ("orderflow", "eac", "exhaustion")]
 threads = [threading.Thread(target=run, args=(n,)) for n in others]
 [t.start() for t in threads]
 [t.join() for t in threads]
+run("exhaustion")
 
 state = build_state(ctx, store)
 state["snapshot"] = True

@@ -1,8 +1,7 @@
-# Sample rows copied from the "What Moves Bitcoin?" article (US spot BTC ETFs, Dec 2024).
-# REPLACE with current figures. date = US session date; net_flow_usd_m = net flow in USD millions.
+# US spot BTC ETF net flows (USD millions), date = US session date.
+# Source: Farside Investors totals cited in public trackers (2026-12-21 to 2026-12-23).
+# Note: US markets closed / shortened for Christmas on 2026-12-24/25; replace with latest rows as published.
 date,net_flow_usd_m
-2024-12-02,353.6
-2024-12-03,676.0
-2024-12-04,556.8
-2024-12-05,766.7
-2024-12-06,376.6
+2026-12-21,-216.6
+2026-12-22,-77.3
+2026-12-23,19.8

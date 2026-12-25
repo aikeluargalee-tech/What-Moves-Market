@@ -13,7 +13,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import analytics as A
+from . import ccam as CCAM
 from . import eac as EAC
+from . import exhaustion_fsm as EXH
+from . import news_radar as NEWS
 from .http import get_json, get_json_mirrors
 
 OKX = "https://www.okx.com/api/v5"
@@ -41,15 +44,33 @@ class Ctx:
         self.data_dir.mkdir(exist_ok=True)
         self.lock = threading.RLock()
         self.k1m: dict[int, dict] = {}
+        self.h4_closed: list[dict] = []
         self.perp5: list[dict] = []
         self.book_hist: list[float] = []
         self.ctval = 0.01
+        self.spot_4h_share: float | None = None
+        self.liq_1h_long: float = 0.0
+        self.macro_tone: str | None = None
         self._state_path = self.data_dir / "state.json"
         self.eac_state = {"resistance": None, "armed_ms": None, "anchor_ms": None,
                           "anchor_close": None, "journaled": False}
         if self._state_path.exists():
             try:
                 self.eac_state.update(json.loads(self._state_path.read_text()))
+            except Exception:  # noqa: BLE001
+                pass
+        self._ccam_path = self.data_dir / "ccam_state.json"
+        self.ccam_state = CCAM.empty_state()
+        if self._ccam_path.exists():
+            try:
+                self.ccam_state.update(json.loads(self._ccam_path.read_text()))
+            except Exception:  # noqa: BLE001
+                pass
+        self._exh_path = self.data_dir / "exhaustion_state.json"
+        self.exh_state = EXH.empty_state()
+        if self._exh_path.exists():
+            try:
+                self.exh_state.update(json.loads(self._exh_path.read_text()))
             except Exception:  # noqa: BLE001
                 pass
 
@@ -69,6 +90,20 @@ class Ctx:
             self.eac_state = {"resistance": None, "armed_ms": None, "anchor_ms": None,
                               "anchor_close": None, "journaled": False}
             self.save_state()
+
+    def save_ccam(self):
+        with self.lock:
+            self._ccam_path.write_text(json.dumps(self.ccam_state, indent=2))
+
+    def clear_ccam(self):
+        with self.lock:
+            self.ccam_state = CCAM.empty_state()
+            self.ccam_state["last_cleared_ms"] = now_ms()
+            self.save_ccam()
+
+    def save_exh(self):
+        with self.lock:
+            self._exh_path.write_text(json.dumps(self.exh_state, indent=2))
 
     # ---- spot 1m candle cache (Binance spot, public mirror)
     def spot_klines(self, interval: str, limit: int, end: int | None = None):
@@ -136,6 +171,8 @@ def collect_orderflow(ctx: Ctx) -> dict:
                      "price_chg": s["price_chg"], "spot_complete": s["n"] >= mins})
         if name == "1h":
             spot1h, perp1h, px1h = s["share"], pshare, s["price_chg"]
+        if name == "4h":
+            ctx.spot_4h_share = s["share"]
 
     if spot1h is None:
         tone, head, read = "grey", "No spot data", "Spot candles unavailable."
@@ -267,6 +304,7 @@ def collect_liqs(ctx: Ctx) -> dict:
 
     cov_min = (now - oldest) / MIN if oldest else 0
     l1, s1 = tot("long", 60), tot("short", 60)
+    ctx.liq_1h_long = l1
     lall, sall = tot("long", 1440), tot("short", 1440)  # everything the endpoint returned (<= 24h)
     a = th["liq_alert_usd"]
     if not ev:
@@ -329,6 +367,7 @@ def collect_book(ctx: Ctx) -> dict:
 def collect_technical(ctx: Ctx) -> dict:
     d1 = A.completed(ctx.spot_klines("1d", 120), now_ms())
     h4 = A.completed(ctx.spot_klines("4h", 200), now_ms())
+    ctx.h4_closed = h4
     h1 = A.completed(ctx.spot_klines("1h", 200), now_ms())
     px = h1[-1]["c"]
     e20 = A.ema([c["c"] for c in h4], 20)
@@ -435,6 +474,7 @@ def collect_macro(ctx: Ctx) -> dict:
         tone, head = "red", f"Risk backdrop adverse ({fav}/4 checks)"
     else:
         tone, head = "yellow", f"Risk backdrop mixed ({fav}/4 checks)"
+    ctx.macro_tone = tone
     read = ("Checks: DXY 5d down, 10Y yield 5d not up, S&P 500 5d up, VIX below "
             f"{th['vix_calm']}. Shows appetite for risk, not entry timing. If BTC and equities fall together, look for a common cause.")
     return {
@@ -516,9 +556,9 @@ def collect_etf(ctx: Ctx) -> dict:
     if stale:
         tone, head = "grey", f"STALE: latest figure is {age} days old ({rows[-1][0]})"
     elif s5 > 0 and rows[-1][1] >= 0:
-        tone, head = "green", "Net inflows over the last 5 sessions"
+        tone, head = "green", f"Net inflows over the last {len(last5)} sessions"
     elif s5 < 0:
-        tone, head = "red", "Net outflows over the last 5 sessions"
+        tone, head = "red", f"Net outflows over the last {len(last5)} sessions"
     else:
         tone, head = "yellow", "Mixed fund flows"
     read = ("Fund flows are published after the US session, often after much of the price move. "
@@ -594,15 +634,160 @@ def collect_eac(ctx: Ctx) -> dict:
     return out
 
 
+# --------------------------------------------------------------------------- CCAM (final 10% anomaly monitor)
+def collect_ccam(ctx: Ctx) -> dict:
+    cs = ctx.refresh_1m()
+    th = ctx.cfg["thresholds"]
+    ratio_th = float(th.get("ccam_ratio_threshold", 3.0))
+    now = now_ms()
+    with ctx.lock:
+        new_st, info = CCAM.evaluate(cs, ctx.ccam_state, now, ratio_threshold=ratio_th)
+        if new_st != ctx.ccam_state:
+            ctx.ccam_state = new_st
+            ctx.save_ccam()
+        st = dict(ctx.ccam_state)
+
+    active_tfs = [w["tf"] for w in info["windows"] if w["active"]]
+    if st["paused"]:
+        tone = "yellow" if info["ready_to_review"] else "red"
+        head = ("CCAM pause ready for manual review" if info["ready_to_review"]
+                else "CCAM PAUSE active — anomaly flagged near close")
+        read = ("New-exposure pause stays in force until the earliest review time and you manually clear it. "
+                "Existing BTC positions follow your separate risk plan immediately.")
+    elif active_tfs:
+        tone = "yellow"
+        head = f"Watching final 10% of {', '.join(active_tfs)} UTC candle(s)"
+        read = (f"Comparing completed 1m turnover and range against preceding baseline median "
+                f"(flag threshold: >= {ratio_th:.1f}x). No anomaly flagged yet.")
+    elif not info["baseline_ok"]:
+        tone, head = "grey", "Calibrating CCAM baseline"
+        read = "Waiting for enough completed 1m history to form turnover/range medians."
+    else:
+        tone, head = "green", "No close-window anomaly active"
+        read = (f"Quiet outside/inside watch windows. Latest 1m bar vs median: "
+                f"turnover {info['latest_ratio_qv'] or 0:.2f}x, range {info['latest_ratio_rng'] or 0:.2f}x "
+                f"(threshold {ratio_th:.1f}x).")
+
+    return {
+        "tone": tone,
+        "headline": head,
+        "reading": read,
+        "paused": st["paused"],
+        "ready_to_review": info["ready_to_review"],
+        "affected_close_ms": st["affected_close_ms"],
+        "earliest_review_ms": st["earliest_review_ms"],
+        "frozen_close": st["frozen_close"],
+        "flags": st["flags"][-6:],
+        "windows": info["windows"],
+        "ratio_threshold": ratio_th,
+        "baseline_n": info["baseline_n"],
+        "latest_ratio_qv": info["latest_ratio_qv"],
+        "latest_ratio_rng": info["latest_ratio_rng"],
+        "notes": [
+            "Final 10% UTC candle windows: 1h = 6m, 4h = 24m, 1d = 144m. Overlapping flags share one pause.",
+            "Research documents recurring patterns near candle closes; it does NOT validate a 10% cutoff or prove manipulation.",
+        ],
+        "source": "Binance spot 1m",
+    }
+
+
+# --------------------------------------------------------------------------- Layer 4 Exhaustion & Re-Entry FSM
+def collect_exhaustion(ctx: Ctx) -> dict:
+    h4 = ctx.h4_closed
+    if not h4:
+        h4 = A.completed(ctx.spot_klines("4h", 60), now_ms())
+        ctx.h4_closed = h4
+    th = ctx.cfg["thresholds"]
+    with ctx.lock:
+        new_st, info = EXH.evaluate(
+            h4, ctx.macro_tone, ctx.spot_4h_share, ctx.liq_1h_long, ctx.exh_state, now_ms(),
+            shock_drop_pct=float(th.get("exhaustion_shock_drop_pct", 3.0)),
+            liq_shock_usd=float(th.get("exhaustion_liq_shock_usd", 10_000_000.0)),
+            cooldown_hours=int(th.get("exhaustion_cooldown_hours", 4)),
+            confirm_4h_bars=int(th.get("exhaustion_confirm_4h_bars", 2)),
+        )
+        if new_st != ctx.exh_state:
+            ctx.exh_state = new_st
+            ctx.save_exh()
+
+    s_name = info["state"]
+    tone = {
+        "NORMAL_IDLE": "green",
+        "S3_STABILIZATION_CONFIRMED": "green",
+        "S2_EXHAUSTION_FORMING": "yellow",
+        "PROVISIONAL_WEEKEND_SHOCK": "yellow",
+        "S1_SHOCK_LOCK": "red",
+    }.get(s_name, "grey")
+    return {
+        "tone": tone,
+        "headline": f"State: {s_name}",
+        "reading": f"{info['posture']}. {info['reason']}",
+        "metrics": [
+            m("Pillar A (Macro)", info["pillar_a"]["detail"], info["pillar_a"]["status"]),
+            m("Pillar B (BTC 4h/flow)", info["pillar_b"]["detail"], info["pillar_b"]["status"]),
+            m("Shock anchor low", f"${info['shock_low']:,.1f}" if info["shock_low"] else "none"),
+            m("S2 confirm bars", f"{info['s2_confirm_bars']}/{info['confirm_4h_target']}"),
+        ],
+        "state_name": s_name,
+        "posture": info["posture"],
+        "shock_low": info["shock_low"],
+        "last_4h_bar_end_ms": info["last_4h_bar_end_ms"],
+        "history": info["history"],
+        "notes": [
+            "Downside macro-shock counterpart to the upside breakout EAC (evaluated on closed 4h UTC bars).",
+            "Adapted from your companion Exhaustion & Re-Entry FSM spec; thresholds are heuristics, not trade signals.",
+        ],
+        "source": "Binance 4h + Macro + OKX liqs",
+    }
+
+
+# --------------------------------------------------------------------------- BTC News Radar (public JSON)
+def collect_news(ctx: Ctx) -> dict:
+    base = ctx.cfg.get("news_radar_url", NEWS.DEFAULT_BASE)
+    res = NEWS.fetch_news(base_url=base, now_ms=now_ms(), limit=8)
+    st = res["overall_status"]
+    if res["stale_warning"]:
+        tone = "grey"
+    elif st == "OK":
+        tone = "green"
+    elif st == "DEGRADED":
+        tone = "yellow"
+    else:
+        tone = "red"
+    src_txt = (f"{res['healthy_sources']}/{res['enabled_sources']} sources healthy"
+               if res["healthy_sources"] is not None else f"status: {st}")
+    head = f"BTC News Radar: {st} ({src_txt})"
+    read = ("Public headlines collected by your separate btc-news-radar repo (read-only). "
+            "Future-dated scheduled maintenance notices are filtered out here.")
+    if res["future_skipped"]:
+        read += f" ({res['future_skipped']} future-dated item(s) skipped.)"
+    return {
+        "tone": tone,
+        "headline": head,
+        "reading": read,
+        "items": res["items"],
+        "generated_ms": res["generated_ms"],
+        "overall_status": st,
+        "notes": [
+            "Collection is not analysis. Always verify claims against the original source link.",
+            "Source repo: aikeluargalee-tech/btc-news-radar (best-effort GitHub Actions refresh).",
+        ],
+        "source": "btc-news-radar Pages JSON",
+    }
+
+
 COLLECTORS = {
     # name: (function, interval seconds)
     "orderflow": (collect_orderflow, 15),
     "eac": (collect_eac, 15),
+    "ccam": (collect_ccam, 15),
     "derivs": (collect_derivs, 30),
     "liqs": (collect_liqs, 30),
     "book": (collect_book, 20),
     "technical": (collect_technical, 60),
+    "exhaustion": (collect_exhaustion, 60),
     "macro": (collect_macro, 600),
     "onchain": (collect_onchain, 1800),
     "etf": (collect_etf, 60),
+    "news": (collect_news, 180),
 }

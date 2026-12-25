@@ -5,6 +5,7 @@
   "spot_symbol": "BTCUSDT",
   "spot_bases": ["https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com"],
   "okx_inst": "BTC-USDT-SWAP",
+  "news_radar_url": "https://aikeluargalee-tech.github.io/btc-news-radar/data",
   "thresholds": {
     "flow_share_pct": 1.0,
     "funding_warn": 0.0003,
@@ -14,6 +15,11 @@
     "vix_calm": 20,
     "mvrv_low": 1.0,
     "mvrv_high": 3.0,
-    "etf_stale_days": 4
+    "etf_stale_days": 4,
+    "ccam_ratio_threshold": 3.0,
+    "exhaustion_shock_drop_pct": 3.0,
+    "exhaustion_liq_shock_usd": 10000000,
+    "exhaustion_cooldown_hours": 4,
+    "exhaustion_confirm_4h_bars": 2
   }
 }
