@@ -37,8 +37,8 @@ def fetch_news(base_url: str = DEFAULT_BASE, now_ms: int | None = None, limit: i
             continue
         src = it.get("source") or {}
         recent.append({
-            "title": it.get("title") or "(untitled)",
-            "publisher": it.get("publisher") or src.get("name") or src.get("source_id") or "unknown",
+            "title": (it.get("title") or "(untitled)").replace("â€”", "—"),
+            "publisher": (it.get("publisher") or src.get("name") or src.get("source_id") or "unknown").replace("â€”", "—"),
             "tier": src.get("tier") or "",
             "categories": it.get("category_candidates") or [],
             "url": it.get("canonical_url") or it.get("original_url") or "",

@@ -39,7 +39,7 @@
   .err{color:var(--red)} .stale{color:var(--yellow)}
   svg.spark{width:100%;height:56px;display:block;margin:4px 0}
   .eacbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-  input{background:#0d1117;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 8px;width:130px}
+  input{background:#0d1117;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 8px;width:158px}
   button{background:#21262d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:6px 10px;cursor:pointer}
   button:hover{border-color:var(--cyan)}
   .help{background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;color:#c9d1d9;font-size:13px}
@@ -220,7 +220,7 @@ function card(key,title,c,S){
     extra=`<ul class="notes">${c.history.map(h=>`<li>${fmtClockPair(h.t)}: ${esc(h.from)} → ${esc(h.to)} (${esc(h.reason)})</li>`).join("")}</ul>`;
   }
   const notes=(c.notes||[]).map(n=>`<li>${esc(n)}</li>`).join("");
-  return `<div class="card t-${c.tone||"grey"}"><h2><span>${title}</span></h2>
+  return `<div class="card${key==="macro"?" wide":""} t-${c.tone||"grey"}"><h2><span>${title}</span></h2>
     <div class="head">${esc(c.headline||"—")}</div><div class="read">${esc(c.reading||"")}</div>
     ${table(c.table)}${metrics(c.metrics)}${extra}${notes?`<ul class="notes">${notes}</ul>`:""}${foot(c)}</div>`;
 }

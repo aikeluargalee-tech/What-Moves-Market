@@ -571,7 +571,7 @@ def collect_etf(ctx: Ctx) -> dict:
                     m("Inflow streak", f"{streak} sessions"), m("Data age", f"{age} days", "red" if stale else None)],
         "series": {"flows": [[d, v] for d, v in rows[-20:]]},
         "notes": ["US spot BTC ETFs, net flow in USD millions. Free sources (e.g. Farside) block automated access, "
-                  "so paste the latest rows into data/etf_flows.csv. The seeded rows are the article's Dec-2024 example."],
+                  "so update data/etf_flows.csv with the latest rows (currently seeded with Dec 2026 public totals)."],
         "source": "manual CSV",
     }
 
